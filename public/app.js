@@ -2,33 +2,20 @@ const STORAGE_KEY = "brno_commute_v1";
 
 let state = loadState();
 let stopsCache = [];
-let selectedStopName = "";
 let latestDepartures = [];
 let lastFetchAt = 0;
-let pollTimer = null;
-let statusTimer = null;
 let isRefreshing = false;
+let undoRule = null;
+let undoTimer = null;
+let openSheetElement = null;
+let previouslyFocused = null;
 
-const tabList = document.getElementById("tabList");
-const departureList = document.getElementById("departureList");
-const windowInput = document.getElementById("windowInput");
-const refreshButton = document.getElementById("refreshButton");
-const updatedStatus = document.getElementById("updatedStatus");
-const offlineBanner = document.getElementById("offlineBanner");
-const lineDialog = document.getElementById("lineDialog");
-const stopSearch = document.getElementById("stopSearch");
-const stopResults = document.getElementById("stopResults");
-const pairPicker = document.getElementById("pairPicker");
-const pairResults = document.getElementById("pairResults");
-const selectedStopNameElement = document.getElementById("selectedStopName");
-const editRulesDialog = document.getElementById("editRulesDialog");
-const rulesList = document.getElementById("rulesList");
-const tabDialog = document.getElementById("tabDialog");
-const tabDialogTitle = document.getElementById("tabDialogTitle");
-const tabNameInput = document.getElementById("tabNameInput");
-const deleteTabButton = document.getElementById("deleteTabButton");
-
-windowInput.value = String(state.windowMinutes);
+const $ = (id) => document.getElementById(id);
+const tabList = $("tabList");
+const departureList = $("departureList");
+const refreshButton = $("refreshButton");
+const updatedStatus = $("updatedStatus");
+const offlineBanner = $("offlineBanner");
 
 function createId(prefix) {
   if (window.crypto?.randomUUID) return `${prefix}_${window.crypto.randomUUID()}`;
@@ -41,24 +28,17 @@ function loadState() {
     if (parsed && Array.isArray(parsed.tabs) && parsed.tabs.length) {
       parsed.tabs = parsed.tabs.map((tab) => ({
         id: String(tab.id),
-        name: String(
-          tab.id === "tab_1" && tab.name === "Commute"
-            ? "Cesta do práce"
-            : tab.name || "Záložka",
-        ),
-        rules: Array.isArray(tab.rules)
-          ? tab.rules.map((rule) => ({
-              id: String(rule.id || createId("rule")),
-              stopName: String(rule.stopName || ""),
-              line: String(rule.line || ""),
-              headsign: String(rule.headsign || ""),
-            }))
-          : [],
+        name: String(tab.id === "tab_1" && tab.name === "Commute" ? "Cesta do práce" : tab.name || "Záložka"),
+        rules: Array.isArray(tab.rules) ? tab.rules.map((rule) => ({
+          id: String(rule.id || createId("rule")),
+          stopName: String(rule.stopName || ""),
+          line: String(rule.line || ""),
+          headsign: String(rule.headsign || ""),
+        })) : [],
       }));
       parsed.windowMinutes = Math.max(1, Math.min(180, Number(parsed.windowMinutes) || 30));
-      if (!parsed.tabs.some((tab) => tab.id === parsed.activeTabId)) {
-        parsed.activeTabId = parsed.tabs[0].id;
-      }
+      parsed.theme = ["auto", "light", "dark"].includes(parsed.theme) ? parsed.theme : "auto";
+      if (!parsed.tabs.some((tab) => tab.id === parsed.activeTabId)) parsed.activeTabId = parsed.tabs[0].id;
       return parsed;
     }
   } catch (error) {
@@ -67,6 +47,7 @@ function loadState() {
   return {
     activeTabId: "tab_1",
     windowMinutes: 30,
+    theme: "auto",
     tabs: [{ id: "tab_1", name: "Cesta do práce", rules: [] }],
   };
 }
@@ -80,10 +61,7 @@ function activeTab() {
 }
 
 function normalizeText(value) {
-  return String(value)
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLocaleLowerCase("cs");
+  return String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("cs");
 }
 
 function compareLines(first, second) {
@@ -92,23 +70,49 @@ function compareLines(first, second) {
     String(first.stopName).localeCompare(String(second.stopName), "cs");
 }
 
+function escapeHtml(value) {
+  const element = document.createElement("div");
+  element.textContent = String(value);
+  return element.innerHTML;
+}
+
+function applyTheme() {
+  if (state.theme === "auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = state.theme;
+  document.querySelectorAll("#themeOptions button").forEach((button) => {
+    button.classList.toggle("active", button.dataset.theme === state.theme);
+  });
+}
+
 function renderTabs() {
   tabList.replaceChildren();
-  for (const tab of state.tabs) {
+  state.tabs.forEach((tab) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `tab${tab.id === state.activeTabId ? " active" : ""}`;
     button.textContent = tab.name;
     button.addEventListener("click", () => {
-      state.activeTabId = tab.id;
-      saveState();
-      renderTabs();
-      refresh();
+      if (tab.id === state.activeTabId) openActiveTabSheet();
+      else {
+        state.activeTabId = tab.id;
+        saveState();
+        renderTabs();
+        refresh();
+      }
     });
+    let pressTimer;
+    button.addEventListener("pointerdown", () => {
+      pressTimer = setTimeout(() => {
+        state.activeTabId = tab.id;
+        saveState();
+        renderTabs();
+        openActiveTabSheet();
+        refresh();
+      }, 450);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((name) => button.addEventListener(name, () => clearTimeout(pressTimer)));
     tabList.appendChild(button);
-  }
-  const active = activeTab();
-  document.getElementById("editTabButton").hidden = !active;
+  });
 }
 
 function statusColor(departure) {
@@ -126,73 +130,73 @@ function delayText(departure) {
   return `+${delay}`;
 }
 
+function removeRule(rule) {
+  const tab = activeTab();
+  tab.rules = tab.rules.filter((item) => item.id !== rule.id);
+  saveState();
+  undoRule = { tabId: tab.id, rule: { ...rule } };
+  renderRules();
+  renderDepartures();
+  refresh();
+  showUndo();
+}
+
+function showUndo() {
+  clearTimeout(undoTimer);
+  $("undoToast").hidden = false;
+  undoTimer = setTimeout(() => {
+    $("undoToast").hidden = true;
+    undoRule = null;
+  }, 5000);
+}
+
 function renderDepartures() {
   const tab = activeTab();
   departureList.replaceChildren();
-
   if (!tab.rules.length) {
-    departureList.innerHTML =
-      '<div class="empty-state">Zatím nesledujete žádné linky. Klepnutím na + přidejte zastávku a linku.</div>';
+    departureList.innerHTML = '<div class="empty-state">Zatím nesledujete žádné linky. Klepnutím na + přidejte zastávku a linku.</div>';
     return;
   }
-
   const matches = latestDepartures
-    .filter((departure) =>
-      tab.rules.some(
-        (rule) =>
-          rule.stopName === departure.stopName &&
-          rule.line === departure.line &&
-          rule.headsign === departure.headsign,
-      ),
-    )
-    .filter(
-      (departure) =>
-        departure.minutesUntil >= 0 &&
-        departure.minutesUntil <= state.windowMinutes,
-    )
-    .sort((a, b) =>
-      a.minutesUntil - b.minutesUntil ||
-      String(a.line).localeCompare(String(b.line), "cs", { numeric: true }),
-    );
-
+    .filter((departure) => tab.rules.some((rule) => rule.stopName === departure.stopName && rule.line === departure.line && rule.headsign === departure.headsign))
+    .filter((departure) => departure.minutesUntil >= 0 && departure.minutesUntil <= state.windowMinutes)
+    .sort((a, b) => a.minutesUntil - b.minutesUntil || String(a.line).localeCompare(String(b.line), "cs", { numeric: true }));
   if (!matches.length) {
-    departureList.innerHTML =
-      `<div class="empty-state">V příštích ${state.windowMinutes} min nejsou žádné odjezdy.</div>`;
+    departureList.innerHTML = `<div class="empty-state">V příštích ${state.windowMinutes} min nejsou žádné odjezdy.</div>`;
     return;
   }
-
-  for (const departure of matches) {
+  matches.forEach((departure) => {
+    const rule = tab.rules.find((item) => item.stopName === departure.stopName && item.line === departure.line && item.headsign === departure.headsign);
+    const status = statusColor(departure);
     const row = document.createElement("article");
-    row.className = `departure-row ${statusColor(departure)}`;
-
-    const badge = document.createElement("div");
-    badge.className = "line-badge";
-    badge.innerHTML = `<span>${escapeHtml(departure.line)}</span>`;
-
-    const main = document.createElement("div");
-    main.className = "departure-main";
-    main.innerHTML =
-      `<div class="headsign">${escapeHtml(departure.headsign)}</div>` +
-      `<div class="stop-name">${escapeHtml(departure.stopName)}</div>`;
-
-    const right = document.createElement("div");
-    right.className = "departure-right";
-    right.innerHTML =
-      `<div class="countdown-row">` +
-      `<div class="countdown">${departure.minutesUntil < 1 ? "**" : `${departure.minutesUntil} min`}</div>` +
-      `<div class="departure-time">${escapeHtml(departure.departureTime)}</div>` +
-      `</div>` +
-      `<div class="delay-badge">${delayText(departure)}</div>`;
-
-    row.append(badge, main, right);
+    row.className = `departure-row ${status}`;
+    row.innerHTML =
+      '<div class="swipe-action"><button type="button">Odebrat</button></div>' +
+      '<div class="departure-content">' +
+      `<div class="line-badge"><span>${escapeHtml(departure.line)}</span></div>` +
+      `<div class="departure-main"><div class="stop-name">${escapeHtml(departure.stopName)}</div><div class="headsign">${escapeHtml(departure.headsign)}</div></div>` +
+      `<div class="departure-right"><div class="countdown">${departure.minutesUntil < 1 ? "**" : `${departure.minutesUntil} min`}</div><div class="departure-time">${escapeHtml(departure.departureTime)}</div><div class="delay-badge">${delayText(departure)}</div></div>` +
+      '</div>';
+    row.querySelector(".swipe-action button").addEventListener("click", () => removeRule(rule));
+    attachRowSwipe(row, rule);
     departureList.appendChild(row);
-  }
+  });
 }
 
-function escapeHtml(value) {
-  const element = document.createElement("div");
-  element.textContent = String(value);
-  return element.innerHTML;
+function attachRowSwipe(row, rule) {
+  const content = row.querySelector(".departure-content");
+  let startX = 0;
+  let deltaX = 0;
+  content.addEventListener("touchstart", (event) => { startX = event.touches[0].clientX; }, { passive: true });
+  content.addEventListener("touchmove", (event) => {
+    deltaX = Math.min(0, event.touches[0].clientX - startX);
+    if (deltaX < 0) content.style.transform = `translateX(${Math.max(deltaX, -88)}px)`;
+  }, { passive: true });
+  content.addEventListener("touchend", () => {
+    if (deltaX < -55) content.style.transform = "translateX(-88px)";
+    else content.style.transform = "";
+    deltaX = 0;
+  }, { passive: true });
 }
 
 async function refresh() {
@@ -201,32 +205,22 @@ async function refresh() {
   if (!tab?.rules.length) {
     latestDepartures = [];
     renderDepartures();
-    updatedStatus.textContent = "";
+    updatedStatus.textContent = "Čekám na aktualizaci";
     return;
   }
-
   const stopNames = [...new Set(tab.rules.map((rule) => rule.stopName))];
-  if (!stopNames.length) return;
-
   isRefreshing = true;
   refreshButton.classList.add("spinning");
   try {
     const chunks = [];
-    for (let index = 0; index < stopNames.length; index += 15) {
-      chunks.push(stopNames.slice(index, index + 15));
-    }
+    for (let i = 0; i < stopNames.length; i += 15) chunks.push(stopNames.slice(i, i + 15));
     const payloads = await Promise.all(chunks.map(async (chunk) => {
-      const params = new URLSearchParams({
-        stops: chunk.join(","),
-        window: String(state.windowMinutes),
-      });
+      const params = new URLSearchParams({ stops: chunk.join(","), window: String(state.windowMinutes) });
       const response = await fetch(`/api/departures?${params}`, { cache: "no-store" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
     }));
-    latestDepartures = payloads.flatMap((payload) =>
-      Array.isArray(payload.departures) ? payload.departures : [],
-    );
+    latestDepartures = payloads.flatMap((payload) => Array.isArray(payload.departures) ? payload.departures : []);
     lastFetchAt = Date.now();
     offlineBanner.hidden = true;
   } catch (error) {
@@ -248,48 +242,87 @@ function updateStatus() {
   updatedStatus.textContent = `Aktualizováno před ${seconds} s`;
 }
 
-function schedulePolling() {
-  clearInterval(pollTimer);
-  pollTimer = setInterval(() => {
-    if (document.visibilityState === "visible" && activeTab()?.rules.length) refresh();
-  }, 30000);
+function openSheet(sheet) {
+  if (openSheetElement && openSheetElement !== sheet) {
+    openSheetElement.classList.remove("open");
+    openSheetElement.hidden = true;
+  }
+  previouslyFocused = document.activeElement;
+  sheet.hidden = false;
+  $("sheetBackdrop").hidden = false;
+  requestAnimationFrame(() => {
+    sheet.classList.add("open");
+    $("sheetBackdrop").classList.add("open");
+  });
+  openSheetElement = sheet;
+  const focusTarget = sheet.querySelector("input, button");
+  setTimeout(() => focusTarget?.focus(), 50);
 }
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    if (Date.now() - lastFetchAt > 15000 && activeTab()?.rules.length) refresh();
+function closeSheet(sheet = openSheetElement) {
+  if (!sheet) return;
+  sheet.classList.remove("open");
+  $("sheetBackdrop").classList.remove("open");
+  setTimeout(() => {
+    if (openSheetElement !== sheet) {
+      sheet.hidden = true;
+      if (!openSheetElement) $("sheetBackdrop").hidden = true;
+    }
+  }, 220);
+  openSheetElement = null;
+  previouslyFocused?.focus();
+}
+
+function trapSheetFocus(event) {
+  if (!openSheetElement || event.key !== "Tab") return;
+  const focusable = [...openSheetElement.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex="0"]')].filter((item) => !item.hidden);
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && openSheetElement) closeSheet();
+  trapSheetFocus(event);
+});
+
+function openActiveTabSheet() {
+  $("activeTabName").value = activeTab().name;
+  renderRules();
+  openSheet($("activeTabSheet"));
+}
+
+function renderRules() {
+  const list = $("activeTabRules");
+  list.replaceChildren();
+  [...activeTab().rules].sort(compareLines).forEach((rule) => {
+    const row = document.createElement("div");
+    row.className = "rule-row";
+    row.innerHTML = `<span>${escapeHtml(rule.line)} — ${escapeHtml(rule.headsign)} · ${escapeHtml(rule.stopName)}</span><button type="button" class="rule-remove">Odebrat</button>`;
+    row.querySelector("button").addEventListener("click", () => removeRule(rule));
+    list.appendChild(row);
+  });
+  if (!activeTab().rules.length) list.textContent = "Nejsou nastavené žádné linky.";
+}
+
+function saveActiveTabName() {
+  const name = $("activeTabName").value.trim();
+  if (!name) {
+    $("activeTabName").value = activeTab().name;
+    return;
   }
-});
-
-refreshButton.addEventListener("click", refresh);
-
-windowInput.addEventListener("change", () => {
-  const value = Math.max(1, Math.min(180, Number(windowInput.value) || 30));
-  state.windowMinutes = value;
-  windowInput.value = String(value);
+  activeTab().name = name;
   saveState();
-  refresh();
-});
+  renderTabs();
+}
 
-document.getElementById("addTabButton").addEventListener("click", () => {
-  tabDialogTitle.textContent = "Nová záložka";
-  tabNameInput.value = "";
-  deleteTabButton.hidden = true;
-  tabDialog.dataset.mode = "create";
-  tabDialog.showModal();
-  tabNameInput.focus();
-});
+$("activeTabName").addEventListener("blur", saveActiveTabName);
+$("activeTabName").addEventListener("change", saveActiveTabName);
+$("activeTabName").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); saveActiveTabName(); } });
 
-document.getElementById("editTabButton").addEventListener("click", () => {
-  tabDialogTitle.textContent = "Upravit záložku";
-  tabNameInput.value = activeTab().name;
-  deleteTabButton.hidden = false;
-  tabDialog.dataset.mode = "edit";
-  tabDialog.showModal();
-  tabNameInput.focus();
-});
-
-deleteTabButton.addEventListener("click", () => {
+$("deleteTabButton").addEventListener("click", () => {
   if (state.tabs.length === 1) {
     activeTab().name = "Cesta do práce";
     activeTab().rules = [];
@@ -299,188 +332,279 @@ deleteTabButton.addEventListener("click", () => {
     state.activeTabId = state.tabs[Math.max(0, index - 1)].id;
   }
   saveState();
-  tabDialog.close();
+  closeSheet();
   renderTabs();
+  renderDepartures();
   refresh();
 });
 
-document.getElementById("saveTabButton").addEventListener("click", () => {
-  const name = tabNameInput.value.trim();
-  if (!name) return;
-  if (tabDialog.dataset.mode === "create") {
-    const tab = { id: createId("tab"), name, rules: [] };
-    state.tabs.push(tab);
-    state.activeTabId = tab.id;
-  } else {
-    activeTab().name = name;
-  }
+$("settingsButton").addEventListener("click", () => {
+  renderSettings();
+  openSheet($("settingsSheet"));
+});
+
+function renderSettings() {
+  document.querySelectorAll("#windowPresets button").forEach((button) => {
+    if (button.dataset.window !== "custom") button.classList.toggle("active", Number(button.dataset.window) === state.windowMinutes);
+  });
+  document.querySelectorAll("#themeOptions button").forEach((button) => button.classList.toggle("active", button.dataset.theme === state.theme));
+  const custom = [15, 30, 60].includes(state.windowMinutes) ? "" : String(state.windowMinutes);
+  $("customWindow").value = custom;
+  $("customWindow").hidden = !custom;
+  $("customWindowLabel").hidden = !custom;
+  renderTabOrder();
+}
+
+function setWindow(value) {
+  state.windowMinutes = Math.max(1, Math.min(180, value));
   saveState();
-  tabDialog.close();
+  renderSettings();
+  refresh();
+}
+
+document.querySelectorAll("#windowPresets button").forEach((button) => button.addEventListener("click", () => {
+  if (button.dataset.window === "custom") {
+    $("customWindow").hidden = false;
+    $("customWindowLabel").hidden = false;
+    $("customWindow").focus();
+  } else setWindow(Number(button.dataset.window));
+}));
+$("customWindow").addEventListener("change", () => setWindow(Number($("customWindow").value) || 30));
+
+document.querySelectorAll("#themeOptions button").forEach((button) => button.addEventListener("click", () => {
+  state.theme = button.dataset.theme;
+  saveState();
+  applyTheme();
+  renderSettings();
+}));
+
+function renderTabOrder() {
+  const list = $("tabOrderList");
+  list.replaceChildren();
+  state.tabs.forEach((tab, index) => {
+    const row = document.createElement("div");
+    row.className = "tab-order-row";
+    row.dataset.tabId = tab.id;
+    row.innerHTML = `<span>${escapeHtml(tab.name)}</span><button type="button" class="tab-drag-handle" draggable="true" aria-label="Přesunout záložku ${escapeHtml(tab.name)}"><span class="drag-lines" aria-hidden="true"></span></button>`;
+    const handle = row.querySelector(".tab-drag-handle");
+
+    handle.addEventListener("dragstart", (event) => {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", tab.id);
+      row.classList.add("dragging");
+    });
+    handle.addEventListener("dragend", () => {
+      row.classList.remove("dragging");
+      list.querySelectorAll(".drag-over").forEach((item) => item.classList.remove("drag-over"));
+    });
+
+    row.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      list.querySelectorAll(".drag-over").forEach((item) => item.classList.remove("drag-over"));
+      if (!row.classList.contains("dragging")) row.classList.add("drag-over");
+    });
+    row.addEventListener("drop", (event) => {
+      event.preventDefault();
+      const fromId = event.dataTransfer.getData("text/plain");
+      reorderTab(fromId, tab.id);
+    });
+
+    attachPointerTabDrag(handle, row);
+    list.appendChild(row);
+  });
+}
+
+function reorderTab(fromId, toId) {
+  if (!fromId || !toId || fromId === toId) {
+    renderTabOrder();
+    return;
+  }
+  const fromIndex = state.tabs.findIndex((tab) => tab.id === fromId);
+  const toIndex = state.tabs.findIndex((tab) => tab.id === toId);
+  if (fromIndex < 0 || toIndex < 0) return;
+  const [tab] = state.tabs.splice(fromIndex, 1);
+  state.tabs.splice(toIndex, 0, tab);
+  saveState();
+  renderTabs();
+  renderTabOrder();
+}
+
+function attachPointerTabDrag(handle, sourceRow) {
+  let pointerTargetId = null;
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse") return;
+    pointerTargetId = null;
+    sourceRow.classList.add("dragging");
+    handle.setPointerCapture(event.pointerId);
+  });
+  handle.addEventListener("pointermove", (event) => {
+    if (!handle.hasPointerCapture(event.pointerId)) return;
+    handle.style.pointerEvents = "none";
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest(".tab-order-row");
+    handle.style.pointerEvents = "";
+    $("tabOrderList").querySelectorAll(".drag-over").forEach((row) => row.classList.remove("drag-over"));
+    if (target && target !== sourceRow) {
+      target.classList.add("drag-over");
+      pointerTargetId = target.dataset.tabId;
+    } else {
+      pointerTargetId = null;
+    }
+  });
+  handle.addEventListener("pointerup", (event) => {
+    if (!handle.hasPointerCapture(event.pointerId)) return;
+    handle.releasePointerCapture(event.pointerId);
+    sourceRow.classList.remove("dragging");
+    $("tabOrderList").querySelectorAll(".drag-over").forEach((row) => row.classList.remove("drag-over"));
+    if (pointerTargetId) reorderTab(sourceRow.dataset.tabId, pointerTargetId);
+  });
+  handle.addEventListener("pointercancel", () => {
+    sourceRow.classList.remove("dragging");
+    $("tabOrderList").querySelectorAll(".drag-over").forEach((row) => row.classList.remove("drag-over"));
+  });
+}
+
+$("addTabButton").addEventListener("click", () => {
+  $("newTabName").value = "";
+  $("saveNewTabButton").disabled = true;
+  openSheet($("newTabSheet"));
+});
+$("newTabName").addEventListener("input", () => { $("saveNewTabButton").disabled = !$("newTabName").value.trim(); });
+$("saveNewTabButton").addEventListener("click", () => {
+  const name = $("newTabName").value.trim();
+  if (!name) return;
+  const tab = { id: createId("tab"), name, rules: [] };
+  state.tabs.push(tab);
+  state.activeTabId = tab.id;
+  saveState();
+  closeSheet();
   renderTabs();
   renderDepartures();
 });
 
-document.getElementById("addLineFab").addEventListener("click", openLineDialog);
-document.getElementById("lineDialog").addEventListener("close", resetLineDialog);
+$("grabHandle").addEventListener("click", openActiveTabSheet);
+$("grabHandle").addEventListener("touchstart", (event) => { $("grabHandle").dataset.touchY = event.touches[0].clientY; }, { passive: true });
+$("grabHandle").addEventListener("touchend", (event) => {
+  if (Number($("grabHandle").dataset.touchY) - event.changedTouches[0].clientY > 50) openActiveTabSheet();
+});
 
-async function openLineDialog() {
-  lineDialog.showModal();
-  stopSearch.value = "";
-  pairPicker.hidden = true;
-  selectedStopName = "";
-  stopResults.replaceChildren();
+document.querySelectorAll("[data-close-sheet]").forEach((button) => button.addEventListener("click", () => closeSheet()));
+$("sheetBackdrop").addEventListener("click", () => closeSheet());
+
+$("addLineFab").addEventListener("click", openLineSheet);
+async function openLineSheet() {
+  $("stopSearch").value = "";
+  $("pairPicker").hidden = true;
+  $("stopResults").replaceChildren();
+  openSheet($("lineSheet"));
   if (!stopsCache.length) {
     try {
       const response = await fetch("/api/stops", { cache: "no-store" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       stopsCache = await response.json();
     } catch (error) {
-      stopResults.textContent = "Zastávky se nepodařilo načíst.";
+      $("stopResults").textContent = "Zastávky se nepodařilo načíst.";
       return;
     }
   }
   renderStopResults("");
-  stopSearch.focus();
-}
-
-function resetLineDialog() {
-  selectedStopName = "";
-  pairPicker.hidden = true;
-  pairResults.replaceChildren();
+  $("stopSearch").focus();
 }
 
 function renderStopResults(query) {
   const needle = normalizeText(query);
-  stopResults.replaceChildren();
-  stopsCache
-    .filter((name) => !needle || normalizeText(name).includes(needle))
-    .slice(0, 50)
-    .forEach((name) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "stop-option";
-      button.textContent = name;
-      button.addEventListener("click", () => selectStop(name));
-      stopResults.appendChild(button);
-    });
+  $("stopResults").replaceChildren();
+  stopsCache.filter((name) => !needle || normalizeText(name).includes(needle)).slice(0, 50).forEach((name) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "stop-option";
+    button.textContent = name;
+    button.addEventListener("click", () => selectStop(name));
+    $("stopResults").appendChild(button);
+  });
 }
-
-stopSearch.addEventListener("input", () => renderStopResults(stopSearch.value));
+$("stopSearch").addEventListener("input", () => renderStopResults($("stopSearch").value));
+$("changeStopButton").addEventListener("click", () => {
+  $("pairPicker").hidden = true;
+  $("stopSearch").parentElement.scrollIntoView();
+  $("stopSearch").focus();
+});
 
 async function selectStop(stopName) {
-  selectedStopName = stopName;
-  selectedStopNameElement.textContent = stopName;
-  pairPicker.hidden = false;
-  pairResults.textContent = "Načítám…";
+  $("selectedStopName").textContent = stopName;
+  $("pairPicker").hidden = false;
+  $("pairResults").textContent = "Načítám…";
   try {
     const params = new URLSearchParams({ stops: stopName, window: "120" });
     const response = await fetch(`/api/departures?${params}`, { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     const pairs = new Map();
-    for (const departure of payload.departures || []) {
-      pairs.set(`${departure.line}\u001f${departure.headsign}`, departure);
-    }
-    pairResults.replaceChildren();
-    if (!pairs.size) {
-      pairResults.textContent = "Aktuálně nejsou k dispozici žádné odjezdy.";
-      return;
-    }
-    for (const departure of [...pairs.values()].sort(compareLines)) {
+    (payload.departures || []).forEach((departure) => pairs.set(`${departure.line}\u001f${departure.headsign}`, departure));
+    $("pairResults").replaceChildren();
+    if (!pairs.size) { $("pairResults").textContent = "Aktuálně nejsou k dispozici žádné odjezdy."; return; }
+    [...pairs.values()].sort(compareLines).forEach((departure) => {
       const label = document.createElement("label");
       label.className = "pair-option";
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.dataset.stopName = departure.stopName;
-      checkbox.dataset.line = departure.line;
-      checkbox.dataset.headsign = departure.headsign;
-      const text = document.createElement("span");
-      text.textContent = `${departure.line} — ${departure.headsign}`;
-      label.append(checkbox, text);
-      pairResults.appendChild(label);
-    }
+      label.innerHTML = `<input type="checkbox" data-stop-name="${escapeHtml(departure.stopName)}" data-line="${escapeHtml(departure.line)}" data-headsign="${escapeHtml(departure.headsign)}"><span>${escapeHtml(departure.line)} — ${escapeHtml(departure.headsign)}</span>`;
+      $("pairResults").appendChild(label);
+    });
   } catch (error) {
-    pairResults.textContent = "Linky se nepodařilo načíst.";
+    $("pairResults").textContent = "Linky se nepodařilo načíst.";
   }
 }
 
-document.getElementById("saveLineButton").addEventListener("click", () => {
+$("saveLineButton").addEventListener("click", () => {
   const tab = activeTab();
-  const pairs = [...pairResults.querySelectorAll("input:checked")].map((input) => ({
-    stopName: input.dataset.stopName,
-    line: input.dataset.line,
-    headsign: input.dataset.headsign,
-  }));
-
-  for (const pair of pairs) {
-    if (
-      !tab.rules.some(
-        (rule) =>
-          rule.stopName === pair.stopName &&
-          rule.line === pair.line &&
-          rule.headsign === pair.headsign,
-      )
-    ) {
+  $("pairResults").querySelectorAll("input:checked").forEach((input) => {
+    const pair = { stopName: input.dataset.stopName, line: input.dataset.line, headsign: input.dataset.headsign };
+    if (!tab.rules.some((rule) => rule.stopName === pair.stopName && rule.line === pair.line && rule.headsign === pair.headsign)) {
       tab.rules.push({ id: createId("rule"), ...pair });
     }
-  }
-
+  });
   tab.rules.sort(compareLines);
   saveState();
-  lineDialog.close();
+  closeSheet();
   renderDepartures();
   refresh();
 });
 
-document.getElementById("editRulesButton").addEventListener("click", () => {
+$("undoRemoveButton").addEventListener("click", () => {
+  if (!undoRule) return;
+  const tab = state.tabs.find((item) => item.id === undoRule.tabId);
+  if (tab && !tab.rules.some((rule) => rule.stopName === undoRule.rule.stopName && rule.line === undoRule.rule.line && rule.headsign === undoRule.rule.headsign)) {
+    tab.rules.push(undoRule.rule);
+    tab.rules.sort(compareLines);
+    saveState();
+  }
+  $("undoToast").hidden = true;
+  undoRule = null;
+  clearTimeout(undoTimer);
   renderRules();
-  editRulesDialog.showModal();
+  renderDepartures();
+  refresh();
 });
 
-function renderRules() {
-  rulesList.replaceChildren();
-  for (const rule of [...activeTab().rules].sort(compareLines)) {
-    const row = document.createElement("div");
-    row.className = "rule-row";
-    const text = document.createElement("span");
-    text.textContent = `${rule.line} — ${rule.headsign} · ${rule.stopName}`;
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "rule-remove";
-    remove.textContent = "Odebrat";
-    remove.addEventListener("click", () => {
-      activeTab().rules = activeTab().rules.filter((item) => item.id !== rule.id);
-      saveState();
-      renderRules();
-      renderDepartures();
-      refresh();
-    });
-    row.append(text, remove);
-    rulesList.appendChild(row);
-  }
-  if (!activeTab().rules.length) {
-    rulesList.textContent = "Nejsou nastavené žádné linky.";
-  }
-}
+refreshButton.addEventListener("click", refresh);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && Date.now() - lastFetchAt > 15000 && activeTab()?.rules.length) refresh();
+});
 
 let touchStartY = 0;
-document.addEventListener("touchstart", (event) => {
-  touchStartY = event.touches[0].clientY;
-}, { passive: true });
+document.addEventListener("touchstart", (event) => { touchStartY = event.touches[0].clientY; }, { passive: true });
 document.addEventListener("touchend", (event) => {
-  if (window.scrollY === 0 && event.changedTouches[0].clientY - touchStartY > 80) {
-    refresh();
-  }
+  if (window.scrollY === 0 && event.changedTouches[0].clientY - touchStartY > 80) refresh();
 }, { passive: true });
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(console.warn);
-  });
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(console.warn));
 }
 
+applyTheme();
 renderTabs();
 renderDepartures();
-schedulePolling();
-statusTimer = setInterval(updateStatus, 1000);
+setInterval(updateStatus, 1000);
+setInterval(() => {
+  if (document.visibilityState === "visible" && activeTab()?.rules.length) refresh();
+}, 30000);
 refresh();

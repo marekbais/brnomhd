@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#16a34a">
+  <meta name="theme-color" content="#2563EB">
   <title>Odjezdy v Brně</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -11,18 +11,14 @@
 </head>
 <body>
   <header class="header">
-    <div class="header-row">
+    <div>
       <h1>Odjezdy v Brně</h1>
-      <div class="header-actions">
-        <label class="window-control">
-          <span class="sr-only">Časové okno</span>
-          <input id="windowInput" type="number" min="1" max="180" value="30" inputmode="numeric">
-          <span>min</span>
-        </label>
-        <button id="refreshButton" class="icon-button" type="button" aria-label="Aktualizovat">↻</button>
-      </div>
+      <div id="updatedStatus" class="updated-status" tabindex="-1">Čekám na aktualizaci</div>
     </div>
-    <div id="updatedStatus" class="updated-status">Čekám na aktualizaci</div>
+    <div class="header-actions">
+      <button id="refreshButton" class="icon-button" type="button" aria-label="Aktualizovat">↻</button>
+      <button id="settingsButton" class="icon-button" type="button" aria-label="Nastavení">⚙️</button>
+    </div>
   </header>
 
   <div id="offlineBanner" class="offline-banner" hidden>Bez připojení – zkouším to znovu…</div>
@@ -33,65 +29,97 @@
   </nav>
 
   <main>
-    <div class="list-toolbar">
-      <button id="editRulesButton" class="text-button" type="button">Upravit sledované linky</button>
-      <button id="editTabButton" class="icon-button" type="button" aria-label="Upravit záložku">⋯</button>
-    </div>
     <section id="departureList" class="departure-list" aria-live="polite"></section>
   </main>
 
+  <button id="grabHandle" class="grab-zone" type="button" aria-label="Otevřít správu aktivní záložky">
+    <span></span>
+  </button>
   <button id="addLineFab" class="fab" type="button" aria-label="Přidat linku">+</button>
 
-  <dialog id="lineDialog" class="modal">
-    <form method="dialog" class="modal-sheet">
-      <div class="modal-header">
-        <h2>Přidat linku</h2>
-        <button class="icon-button" value="cancel" aria-label="Zavřít">×</button>
-      </div>
-      <label for="stopSearch">Zastávka</label>
-      <input id="stopSearch" type="search" placeholder="Např. Hlavní nádraží" autocomplete="off">
-      <div id="stopResults" class="stop-results"></div>
+  <div id="sheetBackdrop" class="sheet-backdrop" hidden></div>
 
-      <div id="pairPicker" hidden>
-        <h3 id="selectedStopName"></h3>
-        <div id="pairResults" class="pair-results"></div>
-      </div>
+  <section id="activeTabSheet" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="activeTabTitle" hidden>
+    <div class="sheet-grab"></div>
+    <div class="sheet-header">
+      <h2 id="activeTabTitle">Upravit záložku</h2>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">×</button>
+    </div>
+    <label for="activeTabName">Název záložky</label>
+    <input id="activeTabName" type="text" maxlength="30">
+    <h3>Sledované linky</h3>
+    <div id="activeTabRules" class="rules-list"></div>
+    <div class="sheet-actions">
+      <button id="deleteTabButton" class="danger-button" type="button">Smazat záložku</button>
+    </div>
+  </section>
 
-      <div class="modal-actions">
-        <button id="saveLineButton" class="primary-button" type="button">Přidat</button>
-      </div>
-    </form>
-  </dialog>
+  <section id="settingsSheet" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+    <div class="sheet-grab"></div>
+    <div class="sheet-header">
+      <h2 id="settingsTitle">Nastavení</h2>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">×</button>
+    </div>
+    <h3>Časové okno</h3>
+    <div class="segmented" id="windowPresets">
+      <button type="button" data-window="15">15 min</button>
+      <button type="button" data-window="30">30 min</button>
+      <button type="button" data-window="60">60 min</button>
+      <button type="button" data-window="custom">Vlastní…</button>
+    </div>
+    <label id="customWindowLabel" for="customWindow" hidden>Vlastní časové okno (1–180 min)</label>
+    <input id="customWindow" type="number" min="1" max="180" inputmode="numeric" hidden>
 
-  <dialog id="editRulesDialog" class="modal">
-    <form method="dialog" class="modal-sheet">
-      <div class="modal-header">
-        <h2>Sledované linky</h2>
-        <button class="icon-button" value="cancel" aria-label="Zavřít">×</button>
-      </div>
-      <div id="rulesList" class="rules-list"></div>
-      <div class="modal-actions">
-        <button class="primary-button" value="cancel">Hotovo</button>
-      </div>
-    </form>
-  </dialog>
+    <h3>Vzhled</h3>
+    <div class="segmented" id="themeOptions">
+      <button type="button" data-theme="auto">Auto</button>
+      <button type="button" data-theme="light">Světlý</button>
+      <button type="button" data-theme="dark">Tmavý</button>
+    </div>
 
-  <dialog id="tabDialog" class="modal small-modal">
-    <form method="dialog" class="modal-sheet">
-      <div class="modal-header">
-        <h2 id="tabDialogTitle">Záložka</h2>
-        <button class="icon-button" value="cancel" aria-label="Zavřít">×</button>
-      </div>
-      <label for="tabNameInput">Název</label>
-      <input id="tabNameInput" type="text" maxlength="30">
-      <div class="modal-actions tab-actions">
-        <button id="deleteTabButton" class="danger-button" type="button">Smazat</button>
-        <button id="saveTabButton" class="primary-button" type="button">Uložit</button>
-      </div>
-    </form>
-  </dialog>
+    <h3>Pořadí záložek</h3>
+    <div id="tabOrderList" class="tab-order-list"></div>
+  </section>
 
-  <footer>Data: KORDIS JMK (CC BY 4.0)</footer>
+  <section id="lineSheet" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="lineTitle" hidden>
+    <div class="sheet-grab"></div>
+    <div class="sheet-header">
+      <h2 id="lineTitle">Přidat linku</h2>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">×</button>
+    </div>
+    <h3>Zastávka</h3>
+    <input id="stopSearch" type="search" placeholder="Hledat zastávku…" autocomplete="off">
+    <div id="stopResults" class="stop-results"></div>
+    <div id="pairPicker" hidden>
+      <h3>Linky a směry</h3>
+      <button id="changeStopButton" class="secondary-button" type="button">Změnit zastávku</button>
+      <strong id="selectedStopName" class="selected-stop"></strong>
+      <div id="pairResults" class="pair-results"></div>
+    </div>
+    <div class="sheet-footer">
+      <button id="saveLineButton" class="primary-button" type="button">Přidat</button>
+    </div>
+  </section>
+
+  <section id="newTabSheet" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="newTabTitle" hidden>
+    <div class="sheet-grab"></div>
+    <div class="sheet-header">
+      <h2 id="newTabTitle">Nová záložka</h2>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">×</button>
+    </div>
+    <label for="newTabName">Název</label>
+    <input id="newTabName" type="text" maxlength="30">
+    <div class="sheet-footer">
+      <button id="saveNewTabButton" class="primary-button" type="button" disabled>Uložit</button>
+    </div>
+  </section>
+
+  <div id="undoToast" class="undo-toast" role="status" aria-live="polite" hidden>
+    <span>Linka odebrána</span>
+    <button id="undoRemoveButton" type="button">Vrátit</button>
+  </div>
+
+  <footer class="app-footer">Data: KORDIS JMK (CC BY 4.0)</footer>
   <script src="/app.js" defer></script>
 </body>
 </html>
