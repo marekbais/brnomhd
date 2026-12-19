@@ -4,3 +4,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .vscode/
+specs/
+data/timetable.db
+data/timetable.db.sha256
+*.db-wal
+*.db-shm
+*.sqlite-journal

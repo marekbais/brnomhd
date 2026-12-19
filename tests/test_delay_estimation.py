@@ -141,6 +141,12 @@ class VehicleDelayTests(unittest.TestCase):
 
         self.assertEqual(parse_vehicle_delays(feed, self.conn), {})
 
+    def test_empty_realtime_feed_is_handled(self):
+        self.assertEqual(
+            parse_vehicle_delays(gtfs_realtime_pb2.FeedMessage(), self.conn),
+            {},
+        )
+
     def test_haversine_returns_distance_in_meters(self):
         self.assertAlmostEqual(haversine_m(0, 0, 0, 1), 111194.9, delta=1)
 

@@ -1,4 +1,5 @@
 {
+  "buildCommand": "sh scripts/fetch_timetable.sh",
   "functions": {
     "api/index.py": {
       "includeFiles": "data/timetable.db"

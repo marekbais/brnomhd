@@ -21,6 +21,19 @@ uvicorn api.index:app --reload
 
 Open [http://localhost:8000](http://localhost:8000). The timetable build requires an internet connection.
 
+Alternatively, to use the published rolling release database:
+
+```sh
+TIMETABLE_REPOSITORY=owner/BrnoMHD sh scripts/fetch_timetable.sh
+uvicorn api.index:app --reload
+```
+
+Set `TIMETABLE_REPOSITORY` to the GitHub `owner/repository` containing the `gtfs-latest` release. Configure the same environment variable in Vercel; Vercel's build command downloads and verifies `timetable.db` before deployment.
+
+## Rolling timetable release
+
+The `.github/workflows/update-timetable.yml` workflow runs weekly and can be started manually. It builds `data/timetable.db`, creates a checksum, replaces assets on the `gtfs-latest` rolling release, and POSTs to `VERCEL_DEPLOY_HOOK_URL` when configured as a GitHub Actions secret. The workflow needs repository `contents: write` permission.
+
 ## Data attribution
 
-Transit data is provided by KORDIS JMK under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Static and realtime transit data are provided by KORDIS JMK / IDS JMK under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

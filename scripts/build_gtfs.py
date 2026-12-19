@@ -23,7 +23,14 @@ def seconds_since_midnight(value):
 
 def validate_gtfs_archive(zf):
     available = set(zf.namelist())
-    required = {"routes.txt", "stops.txt", "trips.txt", "stop_times.txt"}
+    required = {
+        "routes.txt",
+        "stops.txt",
+        "trips.txt",
+        "stop_times.txt",
+        "calendar.txt",
+        "calendar_dates.txt",
+    }
     missing = sorted(required - available)
     if missing:
         raise RuntimeError(
@@ -31,6 +38,43 @@ def validate_gtfs_archive(zf):
             f"Missing required files: {', '.join(missing)}. "
             f"Files present: {', '.join(sorted(available))}"
         )
+
+    schemas = {
+        "routes.txt": {"route_id", "route_short_name"},
+        "stops.txt": {"stop_id", "stop_name", "stop_lat", "stop_lon"},
+        "trips.txt": {
+            "route_id",
+            "trip_id",
+            "service_id",
+            "trip_headsign",
+        },
+        "stop_times.txt": {"trip_id", "stop_id", "stop_sequence", "departure_time"},
+        "calendar.txt": {
+            "service_id",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+            "start_date",
+            "end_date",
+        },
+        "calendar_dates.txt": {"service_id", "date", "exception_type"},
+    }
+    for name, required_columns in schemas.items():
+        with zf.open(name) as stream:
+            reader = csv.DictReader(
+                io.TextIOWrapper(stream, encoding="utf-8-sig", newline="")
+            )
+            columns = set(reader.fieldnames or ())
+        missing_columns = sorted(required_columns - columns)
+        if missing_columns:
+            raise RuntimeError(
+                f"{name} has an invalid schema. Missing columns: "
+                f"{', '.join(missing_columns)}"
+            )
 
 
 def build_database(gtfs_zip):
@@ -181,6 +225,25 @@ def build_database(gtfs_zip):
     finally:
         conn.close()
 
+    check = sqlite3.connect(tmp_path)
+    try:
+        integrity = check.execute("PRAGMA integrity_check").fetchone()
+        if not integrity or integrity[0] != "ok":
+            raise RuntimeError(f"Built SQLite database failed integrity check: {integrity}")
+        required_counts = {
+            table: check.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            for table in ("stops", "trips", "stop_times")
+        }
+        if any(count == 0 for count in required_counts.values()):
+            raise RuntimeError(
+                "Built SQLite database contains empty required tables: "
+                + ", ".join(f"{name}={count}" for name, count in required_counts.items())
+            )
+    finally:
+        check.close()
+
+    if os.path.getsize(tmp_path) == 0:
+        raise RuntimeError("Built SQLite database is empty")
     os.replace(tmp_path, OUTPUT_PATH)
 
 
