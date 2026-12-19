@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#16a34a">
+  <title>Odjezdy v Brně</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="header">
+    <div class="header-row">
+      <h1>Odjezdy v Brně</h1>
+      <div class="header-actions">
+        <label class="window-control">
+          <span class="sr-only">Časové okno</span>
+          <input id="windowInput" type="number" min="1" max="180" value="30" inputmode="numeric">
+          <span>min</span>
+        </label>
+        <button id="refreshButton" class="icon-button" type="button" aria-label="Aktualizovat">↻</button>
+      </div>
+    </div>
+    <div id="updatedStatus" class="updated-status">Čekám na aktualizaci</div>
+  </header>
+
+  <div id="offlineBanner" class="offline-banner" hidden>Bez připojení – zkouším to znovu…</div>
+
+  <nav class="tab-bar" aria-label="Záložky">
+    <div id="tabList" class="tab-list"></div>
+    <button id="addTabButton" class="tab-add" type="button" aria-label="Přidat záložku">+</button>
+  </nav>
+
+  <main>
+    <div class="list-toolbar">
+      <button id="editRulesButton" class="text-button" type="button">Upravit sledované linky</button>
+      <button id="editTabButton" class="icon-button" type="button" aria-label="Upravit záložku">⋯</button>
+    </div>
+    <section id="departureList" class="departure-list" aria-live="polite"></section>
+  </main>
+
+  <button id="addLineFab" class="fab" type="button" aria-label="Přidat linku">+</button>
+
+  <dialog id="lineDialog" class="modal">
+    <form method="dialog" class="modal-sheet">
+      <div class="modal-header">
+        <h2>Přidat linku</h2>
+        <button class="icon-button" value="cancel" aria-label="Zavřít">×</button>
+      </div>
+      <label for="stopSearch">Zastávka</label>
+      <input id="stopSearch" type="search" placeholder="Např. Hlavní nádraží" autocomplete="off">
+      <div id="stopResults" class="stop-results"></div>
+
+      <div id="pairPicker" hidden>
+        <h3 id="selectedStopName"></h3>
+        <div id="pairResults" class="pair-results"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="saveLineButton" class="primary-button" type="button">Přidat</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="editRulesDialog" class="modal">
+    <form method="dialog" class="modal-sheet">
+      <div class="modal-header">
+        <h2>Sledované linky</h2>
+        <button class="icon-button" value="cancel" aria-label="Zavřít">×</button>
+      </div>
+      <div id="rulesList" class="rules-list"></div>
+      <div class="modal-actions">
+        <button class="primary-button" value="cancel">Hotovo</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="tabDialog" class="modal small-modal">
+    <form method="dialog" class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="tabDialogTitle">Záložka</h2>
+        <button class="icon-button" value="cancel" aria-label="Zavřít">×</button>
+      </div>
+      <label for="tabNameInput">Název</label>
+      <input id="tabNameInput" type="text" maxlength="30">
+      <div class="modal-actions tab-actions">
+        <button id="deleteTabButton" class="danger-button" type="button">Smazat</button>
+        <button id="saveTabButton" class="primary-button" type="button">Uložit</button>
+      </div>
+    </form>
+  </dialog>
+
+  <footer>Data: KORDIS JMK (CC BY 4.0)</footer>
+  <script src="/app.js" defer></script>
+</body>
+</html>
