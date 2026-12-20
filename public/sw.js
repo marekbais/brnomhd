@@ -1,4 +1,4 @@
-const CACHE_NAME = "brno-odjezdy-v26";
+const CACHE_NAME = "brno-odjezdy-v30";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
