@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#2563EB">
+  <meta name="theme-color" content="#F9FAFB">
   <title>Odjezdy v Brně</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -16,8 +16,22 @@
       <div id="updatedStatus" class="updated-status" tabindex="-1">Čekám na aktualizaci</div>
     </div>
     <div class="header-actions">
-      <button id="refreshButton" class="icon-button" type="button" aria-label="Aktualizovat">↻</button>
-      <button id="settingsButton" class="icon-button" type="button" aria-label="Nastavení">⚙️</button>
+      <button id="refreshButton" class="icon-button" type="button" aria-label="Aktualizovat">
+        <svg class="refresh-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <g transform="translate(24 0) scale(-1 1)">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M3 3v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M16 16h5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+        </svg>
+      </button>
+      <button id="settingsButton" class="icon-button" type="button" aria-label="Nastavení">
+        <svg class="icon gear-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9.7 3h4.6l.6 2.1a7.7 7.7 0 0 1 1.6.9l2-.8 2.3 4-1.5 1.5a7.8 7.8 0 0 1 0 1.8l1.5 1.5-2.3 4-2-.8a7.7 7.7 0 0 1-1.6.9L14.3 21H9.7l-.6-2.1a7.7 7.7 0 0 1-1.6-.9l-2 .8-2.3-4 1.5-1.5a7.8 7.8 0 0 1 0-1.8L3.2 9l2.3-4 2 .8a7.7 7.7 0 0 1 1.6-.9L9.7 3Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/>
+        </svg>
+      </button>
     </div>
   </header>
 
@@ -25,7 +39,11 @@
 
   <nav class="tab-bar" aria-label="Záložky">
     <div id="tabList" class="tab-list"></div>
-    <button id="addTabButton" class="tab-add" type="button" aria-label="Přidat záložku">+</button>
+    <button id="addTabButton" class="tab-add" type="button" aria-label="Přidat záložku">
+      <svg class="tab-plus-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </button>
   </nav>
 
   <main>
@@ -35,7 +53,11 @@
   <button id="grabHandle" class="grab-zone" type="button" aria-label="Otevřít správu aktivní záložky">
     <span></span>
   </button>
-  <button id="addLineFab" class="fab" type="button" aria-label="Přidat linku">+</button>
+  <button id="addLineFab" class="fab" type="button" aria-label="Přidat linku">
+    <svg class="fab-plus" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
 
   <div id="sheetBackdrop" class="sheet-backdrop" hidden></div>
 
@@ -43,7 +65,11 @@
     <div class="sheet-grab"></div>
     <div class="sheet-header">
       <h2 id="activeTabTitle">Upravit záložku</h2>
-      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">×</button>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">
+        <svg class="close-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
     </div>
     <label for="activeTabName">Název záložky</label>
     <input id="activeTabName" type="text" maxlength="30">
@@ -58,7 +84,11 @@
     <div class="sheet-grab"></div>
     <div class="sheet-header">
       <h2 id="settingsTitle">Nastavení</h2>
-      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">×</button>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">
+        <svg class="close-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
     </div>
     <h3>Časové okno</h3>
     <div class="segmented" id="windowPresets">
@@ -67,8 +97,11 @@
       <button type="button" data-window="60">60 min</button>
       <button type="button" data-window="custom">Vlastní…</button>
     </div>
-    <label id="customWindowLabel" for="customWindow" hidden>Vlastní časové okno (1–180 min)</label>
-    <input id="customWindow" type="number" min="1" max="180" inputmode="numeric" hidden>
+    <div id="customWindow" class="minute-wheel" role="listbox" aria-label="Vlastní časové okno" hidden>
+      <div class="minute-wheel-spacer"></div>
+      <div id="minuteWheelOptions"></div>
+      <div class="minute-wheel-spacer"></div>
+    </div>
 
     <h3>Vzhled</h3>
     <div class="segmented" id="themeOptions">
@@ -85,14 +118,16 @@
     <div class="sheet-grab"></div>
     <div class="sheet-header">
       <h2 id="lineTitle">Přidat linku</h2>
-      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">×</button>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">
+        <svg class="close-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
     </div>
     <h3>Zastávka</h3>
     <input id="stopSearch" type="search" placeholder="Hledat zastávku…" autocomplete="off">
     <div id="stopResults" class="stop-results"></div>
     <div id="pairPicker" hidden>
-      <h3>Linky a směry</h3>
-      <button id="changeStopButton" class="secondary-button" type="button">Změnit zastávku</button>
       <strong id="selectedStopName" class="selected-stop"></strong>
       <div id="pairResults" class="pair-results"></div>
     </div>
@@ -105,7 +140,11 @@
     <div class="sheet-grab"></div>
     <div class="sheet-header">
       <h2 id="newTabTitle">Nová záložka</h2>
-      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">×</button>
+      <button class="sheet-close" type="button" data-close-sheet aria-label="Zavřít">
+        <svg class="close-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
     </div>
     <label for="newTabName">Název</label>
     <input id="newTabName" type="text" maxlength="30">

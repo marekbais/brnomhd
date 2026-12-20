@@ -76,13 +76,34 @@ function escapeHtml(value) {
   return element.innerHTML;
 }
 
+function effectiveTheme() {
+  if (state.theme !== "auto") return state.theme;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function updateThemeColor() {
+  const themeColor = effectiveTheme() === "dark" ? "#0B0F14" : "#F9FAFB";
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "theme-color";
+    document.head.appendChild(meta);
+  }
+  meta.content = themeColor;
+}
+
 function applyTheme() {
   if (state.theme === "auto") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = state.theme;
   document.querySelectorAll("#themeOptions button").forEach((button) => {
     button.classList.toggle("active", button.dataset.theme === state.theme);
   });
+  updateThemeColor();
 }
+
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if (state.theme === "auto") applyTheme();
+});
 
 function renderTabs() {
   tabList.replaceChildren();
@@ -90,7 +111,10 @@ function renderTabs() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `tab${tab.id === state.activeTabId ? " active" : ""}`;
-    button.textContent = tab.name;
+    const label = document.createElement("span");
+    label.className = "tab-label";
+    label.textContent = tab.name;
+    button.appendChild(label);
     button.addEventListener("click", () => {
       if (tab.id === state.activeTabId) openActiveTabSheet();
       else {
@@ -123,7 +147,7 @@ function statusColor(departure) {
 }
 
 function delayText(departure) {
-  if (!departure.hasGps) return "plán";
+  if (!departure.hasGps) return "Bez GPS";
   const delay = Number(departure.delayMinutes);
   if (delay < 0) return `-${Math.abs(delay)}`;
   if (delay === 0) return "0";
@@ -171,7 +195,7 @@ function renderDepartures() {
     const row = document.createElement("article");
     row.className = `departure-row ${status}`;
     row.innerHTML =
-      '<div class="swipe-action"><button type="button">Odebrat</button></div>' +
+      '<div class="swipe-action"><button type="button" aria-label="Odebrat"><svg class="icon trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>' +
       '<div class="departure-content">' +
       `<div class="line-badge"><span>${escapeHtml(departure.line)}</span></div>` +
       `<div class="departure-main"><div class="stop-name">${escapeHtml(departure.stopName)}</div><div class="headsign">${escapeHtml(departure.headsign)}</div></div>` +
@@ -210,7 +234,7 @@ async function refresh() {
   }
   const stopNames = [...new Set(tab.rules.map((rule) => rule.stopName))];
   isRefreshing = true;
-  refreshButton.classList.add("spinning");
+  refreshButton.querySelector(".refresh-icon")?.classList.add("spinning");
   try {
     const chunks = [];
     for (let i = 0; i < stopNames.length; i += 15) chunks.push(stopNames.slice(i, i + 15));
@@ -228,7 +252,7 @@ async function refresh() {
     console.warn("Refresh failed", error);
   } finally {
     isRefreshing = false;
-    refreshButton.classList.remove("spinning");
+    refreshButton.querySelector(".refresh-icon")?.classList.remove("spinning");
     renderDepartures();
   }
 }
@@ -300,7 +324,7 @@ function renderRules() {
   [...activeTab().rules].sort(compareLines).forEach((rule) => {
     const row = document.createElement("div");
     row.className = "rule-row";
-    row.innerHTML = `<span>${escapeHtml(rule.line)} — ${escapeHtml(rule.headsign)} · ${escapeHtml(rule.stopName)}</span><button type="button" class="rule-remove">Odebrat</button>`;
+    row.innerHTML = `<span>${escapeHtml(rule.line)} — ${escapeHtml(rule.headsign)} · ${escapeHtml(rule.stopName)}</span><button type="button" class="rule-remove" aria-label="Odebrat linku"><svg class="icon trash-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
     row.querySelector("button").addEventListener("click", () => removeRule(rule));
     list.appendChild(row);
   });
@@ -345,14 +369,63 @@ $("settingsButton").addEventListener("click", () => {
 
 function renderSettings() {
   document.querySelectorAll("#windowPresets button").forEach((button) => {
-    if (button.dataset.window !== "custom") button.classList.toggle("active", Number(button.dataset.window) === state.windowMinutes);
+    if (button.dataset.window === "custom") button.classList.toggle("active", ![15, 30, 60].includes(state.windowMinutes));
+    else button.classList.toggle("active", Number(button.dataset.window) === state.windowMinutes);
   });
   document.querySelectorAll("#themeOptions button").forEach((button) => button.classList.toggle("active", button.dataset.theme === state.theme));
-  const custom = [15, 30, 60].includes(state.windowMinutes) ? "" : String(state.windowMinutes);
-  $("customWindow").value = custom;
+  const custom = ![15, 30, 60].includes(state.windowMinutes);
   $("customWindow").hidden = !custom;
-  $("customWindowLabel").hidden = !custom;
+  if (custom) scrollMinuteWheelTo(state.windowMinutes);
   renderTabOrder();
+}
+
+let minuteWheelInitialized = false;
+let minuteWheelTimer = null;
+
+function initializeMinuteWheel() {
+  if (minuteWheelInitialized) return;
+  minuteWheelInitialized = true;
+  const options = $("minuteWheelOptions");
+  for (let minutes = 5; minutes <= 90; minutes += 1) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "minute-option";
+    option.dataset.minutes = String(minutes);
+    option.textContent = `${minutes} min`;
+    option.addEventListener("click", () => scrollMinuteWheelTo(minutes));
+    options.appendChild(option);
+  }
+  $("customWindow").addEventListener("scroll", () => {
+    clearTimeout(minuteWheelTimer);
+    minuteWheelTimer = setTimeout(() => {
+      const wheel = $("customWindow");
+      const wheelRect = wheel.getBoundingClientRect();
+      const wheelCenter = wheelRect.top + wheelRect.height / 2;
+      const closest = [...wheel.querySelectorAll(".minute-option")].reduce((best, option) =>
+        Math.abs(option.getBoundingClientRect().top + option.getBoundingClientRect().height / 2 - wheelCenter) <
+        Math.abs(best.getBoundingClientRect().top + best.getBoundingClientRect().height / 2 - wheelCenter) ? option : best
+      );
+      const minutes = Math.max(5, Math.min(90, Number(closest.dataset.minutes)));
+      [...wheel.querySelectorAll(".minute-option")].forEach((option) => option.classList.toggle("active", option === closest));
+      scrollMinuteWheelTo(minutes);
+      state.windowMinutes = minutes;
+      saveState();
+      refresh();
+    }, 120);
+  }, { passive: true });
+}
+
+function scrollMinuteWheelTo(minutes) {
+  initializeMinuteWheel();
+  const wheel = $("customWindow");
+  const option = [...wheel.querySelectorAll(".minute-option")]
+    .find((item) => Number(item.dataset.minutes) === Math.max(5, Math.min(90, minutes)));
+  if (!option) return;
+  requestAnimationFrame(() => {
+    const optionRect = option.getBoundingClientRect();
+    const wheelRect = wheel.getBoundingClientRect();
+    wheel.scrollTop += optionRect.top + optionRect.height / 2 - (wheelRect.top + wheelRect.height / 2);
+  });
 }
 
 function setWindow(value) {
@@ -365,11 +438,11 @@ function setWindow(value) {
 document.querySelectorAll("#windowPresets button").forEach((button) => button.addEventListener("click", () => {
   if (button.dataset.window === "custom") {
     $("customWindow").hidden = false;
-    $("customWindowLabel").hidden = false;
-    $("customWindow").focus();
+    initializeMinuteWheel();
+    document.querySelectorAll("#windowPresets button").forEach((item) => item.classList.toggle("active", item === button));
+    scrollMinuteWheelTo([15, 30, 60].includes(state.windowMinutes) ? 30 : state.windowMinutes);
   } else setWindow(Number(button.dataset.window));
 }));
-$("customWindow").addEventListener("change", () => setWindow(Number($("customWindow").value) || 30));
 
 document.querySelectorAll("#themeOptions button").forEach((button) => button.addEventListener("click", () => {
   state.theme = button.dataset.theme;
@@ -524,12 +597,6 @@ function renderStopResults(query) {
   });
 }
 $("stopSearch").addEventListener("input", () => renderStopResults($("stopSearch").value));
-$("changeStopButton").addEventListener("click", () => {
-  $("pairPicker").hidden = true;
-  $("stopSearch").parentElement.scrollIntoView();
-  $("stopSearch").focus();
-});
-
 async function selectStop(stopName) {
   $("selectedStopName").textContent = stopName;
   $("pairPicker").hidden = false;
